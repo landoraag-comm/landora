@@ -10,6 +10,13 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <meta name="theme-color" content="#000000">
 <link rel="preload" as="image" href="img/hero.webp" fetchpriority="high">
+<script>
+/* baixa o vídeo da intro já no primeiro instante, em paralelo com o resto da página */
+function startIntroFetch(src){var I={src:src,chunks:[],done:false,err:false,subs:[]},n=function(){for(var i=0;i<I.subs.length;i++)try{I.subs[i]()}catch(e){}};
+  try{fetch(src).then(function(r){if(!r.ok||!r.body)throw 0;var rd=r.body.getReader();(function p(){rd.read().then(function(x){if(x.done){I.done=true;n();return}I.chunks.push(x.value);n();p()}).catch(function(){I.err=true;n()})})()}).catch(function(){I.err=true;n()})}catch(e){I.err=true}
+  return I;}
+window.__intro=(window.VideoDecoder&&!matchMedia('(prefers-reduced-motion:reduce)').matches)?startIntroFetch(innerWidth/innerHeight<.65?'intro/op-mobile.mp4':'intro/op-desktop.mp4'):null;
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;600;700;800&family=Manrope:wght@300;400;500;600;700&display=swap">
@@ -558,11 +565,11 @@ body.logged #cfab{display:grid}
 
 <div id="cur" aria-hidden="true"></div><div id="ring" aria-hidden="true"><span>Abrir</span></div>
 
+<script src="https://cdn.jsdelivr.net/npm/mp4box@0.5.2/dist/mp4box.all.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/mp4box@0.5.2/dist/mp4box.all.min.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -722,15 +729,20 @@ function runIntro(){
   else imageIntro(mob,ok);
 }
 async function playFrames(V,ok){
-  const buf=await (await fetch(V.src)).arrayBuffer();if(introDone)return;
-  const mp=MP4Box.createFile(),chunks=[];let track=null,desc=null;
-  mp.onReady=info=>{track=info.videoTracks[0];const e=mp.getTrackById(track.id).mdia.minf.stbl.stsd.entries[0];const box=e.avcC||e.hvcC;
+  /* o vídeo começa a baixar no primeiro instante (script no <head>) e já toca enquanto termina de chegar */
+  let I=window.__intro;
+  if(!I||I.src!==V.src||I.err){I=startIntroFetch(V.src);}
+  const mp=MP4Box.createFile(),chunks=[];let track=null,desc=null,total=0,fed=0,off=0;
+  const ready=new Promise((res,rej)=>{mp.onError=rej;mp.onReady=info=>{track=info.videoTracks[0];total=track.nb_samples;
+    const e=mp.getTrackById(track.id).mdia.minf.stbl.stsd.entries[0];const box=e.avcC||e.hvcC;
     if(box){const ds=new DataStream(undefined,0,DataStream.BIG_ENDIAN);box.write(ds);desc=new Uint8Array(ds.buffer,8);}
-    mp.setExtractionOptions(track.id,null,{nbSamples:100000});mp.start();};
+    mp.setExtractionOptions(track.id,null,{nbSamples:8});mp.start();res();};});
   mp.onSamples=(id,u,ss)=>{for(const x of ss)chunks.push(new EncodedVideoChunk({type:x.is_sync?'key':'delta',timestamp:Math.round(1e6*x.cts/x.timescale),duration:Math.round(1e6*x.duration/x.timescale),data:x.data}));};
-  buf.fileStart=0;mp.appendBuffer(buf);mp.flush();
-  await new Promise(r=>setTimeout(r,0));
-  if(!track||!chunks.length)throw new Error('mp4');
+  const pump=()=>{while(fed<I.chunks.length){const c=I.chunks[fed++];const ab=c.buffer.slice(c.byteOffset,c.byteOffset+c.byteLength);ab.fileStart=off;off+=c.byteLength;mp.appendBuffer(ab);}if(I.done)mp.flush();};
+  I.subs.push(pump);pump();
+  await Promise.race([ready,new Promise((r,j)=>setTimeout(()=>j(new Error('lento')),8000))]);
+  if(introDone)return;
+  if(I.err)throw new Error('rede');
   const cfg={codec:track.codec,codedWidth:track.video.width,codedHeight:track.video.height};if(desc)cfg.description=desc;
   const sup=await VideoDecoder.isConfigSupported(cfg);if(!sup.supported)throw new Error('codec');
   const VW=track.video.width,VH=track.video.height;
@@ -744,11 +756,11 @@ async function playFrames(V,ok){
   const q=[];let failed=false;
   const dec=new VideoDecoder({output:f=>{if(introDone){f.close();return}q.push(f);},error:()=>{failed=true;}});
   dec.configure(cfg);
-  const lastC=chunks[chunks.length-1],dur=(lastC.timestamp+lastC.duration)/1e6;
+  const dur=total/30;
   let ci=0,flushed=false;
-  const feed=()=>{while(ci<chunks.length&&dec.decodeQueueSize<4&&q.length<8)dec.decode(chunks[ci++]);if(ci>=chunks.length&&!flushed){flushed=true;dec.flush().catch(()=>{});}};
+  const feed=()=>{while(ci<chunks.length&&dec.decodeQueueSize<4&&q.length<8)dec.decode(chunks[ci++]);if(total&&ci>=total&&!flushed){flushed=true;dec.flush().catch(()=>{});}};
   feed();
-  await new Promise((res,rej)=>{const w0=performance.now();(function wt(){if(failed)return rej(new Error('dec'));if(q.length>=4||(flushed&&q.length))return res();if(performance.now()-w0>6000)return rej(new Error('slow'));feed();setTimeout(wt,15);})();});
+  await new Promise((res,rej)=>{const w0=performance.now();(function wt(){if(failed)return rej(new Error('dec'));if((q.length>=6&&(chunks.length>=total*.3||I.done))||(flushed&&q.length))return res();if(I.err)return rej(new Error('rede'));if(performance.now()-w0>9000)return rej(new Error('slow'));feed();setTimeout(wt,15);})();});
   if(introDone)return;
   draw(q[0]);ok();
   let t0=performance.now(),shown=q[0],lastNow=t0;
@@ -757,12 +769,12 @@ async function playFrames(V,ok){
       if(introDone){q.forEach(f=>f.close());q.length=0;try{dec.close()}catch(e){}return res();}
       if(failed){finishIntro();return res();}
       /* se o decodificador atrasar, o relógio espera em vez de pular quadros */
-      if(q.length<=1&&ci<chunks.length&&!(q[0]&&q[0]!==shown))t0+=now-lastNow;
+      if(q.length<=1&&ci<total&&!(q[0]&&q[0]!==shown))t0+=now-lastNow;
       lastNow=now;const ts=(now-t0)*1000;
       while(q.length>1&&q[1].timestamp<=ts){q.shift().close();}
       if(q[0]&&q[0]!==shown){draw(q[0]);shown=q[0];}
       feed();
-      if(flushed&&ci>=chunks.length&&q.length<=1&&dec.decodeQueueSize===0&&ts/1e6>=dur-.02){q.forEach(f=>f.close());q.length=0;try{dec.close()}catch(e){}return res();}
+      if(flushed&&ci>=total&&q.length<=1&&dec.decodeQueueSize===0&&ts/1e6>=dur-.04){q.forEach(f=>f.close());q.length=0;try{dec.close()}catch(e){}return res();}
       requestAnimationFrame(loop);
     })(performance.now());
   });
