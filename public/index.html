@@ -163,7 +163,7 @@ body.logged #hcta{display:none}
 </style>
 
 <style>
-#nichos{overflow:hidden}
+#nichos{overflow-x:clip;overflow-y:visible}
 .mq{position:relative;touch-action:pan-y;padding:24px 0 44px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
 .trk{display:flex;gap:16px;width:max-content;will-change:transform;padding:0 11px}
 .cd{position:relative;flex:none;width:clamp(190px,15.5vw,236px);height:clamp(290px,23vw,340px);border-radius:20px;overflow:hidden;background:#05070f;border:1px solid var(--line);transition:width .7s var(--ease),transform .7s var(--ease),border-color .5s,box-shadow .5s;cursor:pointer;transform:perspective(900px) rotateY(var(--ry,0deg));outline-offset:4px}
@@ -612,10 +612,10 @@ function initGL(){
     vec3 tex(sampler2D t,vec2 p,float sh){p=clamp(p,.002,.998);return vec3(texture2D(t,p+vec2(sh,0)).r,texture2D(t,p).g,texture2D(t,p-vec2(sh,0)).b);}
     void main(){
       vec2 uv=v;float tr=texture2D(uTr,v).r;
-      vec2 g=vec2(texture2D(uTr,v+vec2(.012,0)).r-texture2D(uTr,v-vec2(.012,0)).r,texture2D(uTr,v+vec2(0,.012)).r-texture2D(uTr,v-vec2(0,.012)).r);
+      vec2 g=vec2(texture2D(uTr,v+vec2(.007,0)).r-texture2D(uTr,v-vec2(.007,0)).r,texture2D(uTr,v+vec2(0,.007)).r-texture2D(uTr,v-vec2(0,.007)).r);
       /* o mouse puxa a imagem junto (paralaxe) e a trilha empurra como água */
-      vec2 off=-uM*.012-g*.06+vec2(sin(uv.y*6.+uTime*.35),cos(uv.x*5.+uTime*.3))*.002;
-      float sh=tr*.011+.0008;
+      vec2 off=-uM*.012-g*.13+vec2(sin(uv.y*6.+uTime*.35),cos(uv.x*5.+uTime*.3))*.002;
+      float sh=tr*.016+.0008;
       /* carrossel vertical: A sobe e sai, B sobe e entra; a costura é uma onda de névoa */
       float t=smoothstep(0.,1.,uT);
       vec2 a=cov(uv,uRA)+off+vec2(0.,-uLoc*.04-t*.55);
@@ -666,9 +666,9 @@ function initGL(){
     M.sx+=(M.nx-M.sx)*.045;M.sy+=(M.ny-M.sy)*.045;
     /* trilha (a lona é desenhada de cima para baixo; a textura vira na GPU) */
     const mx=M.x/innerWidth,my=M.y/innerHeight,spd=Math.hypot(mx-px,my-py);mv+=(Math.min(1,spd*20)-mv)*.08;
-    if(GL.te>.004||spd>.0004){tc.globalCompositeOperation='source-over';tc.fillStyle='rgba(0,0,0,.05)';tc.fillRect(0,0,128,128);GL.te*=.95;
-      if(spd>.0004){tc.globalCompositeOperation='lighter';const al=Math.min(.5,.08+spd*6);tc.globalAlpha=al;GL.te=Math.max(GL.te,al);const n=Math.min(16,Math.ceil(spd*110));
-        for(let i=0;i<=n;i++){const a=i/n;tc.drawImage(ST,(px+(mx-px)*a)*128-15,(py+(my-py)*a)*128-15,30,30);}tc.globalAlpha=1;}
+    if(GL.te>.004||spd>.0004){tc.globalCompositeOperation='source-over';tc.fillStyle='rgba(0,0,0,.075)';tc.fillRect(0,0,128,128);GL.te*=.93;
+      if(spd>.0004){tc.globalCompositeOperation='lighter';const al=Math.min(.65,.12+spd*7);tc.globalAlpha=al;GL.te=Math.max(GL.te,al);const n=Math.min(16,Math.ceil(spd*110));
+        for(let i=0;i<=n;i++){const a=i/n;tc.drawImage(ST,(px+(mx-px)*a)*128-9,(py+(my-py)*a)*128-9,18,18);}tc.globalAlpha=1;}
       trT.needsUpdate=true;}
     px+=(mx-px)*.5;py+=(my-py)*.5;
     /* posição contínua na página: seção atual + quanto dela já passou */
@@ -921,7 +921,7 @@ addEventListener('keydown',e=>{if(e.key==='Escape'){if(pv.classList.contains('on
 $$('.df').forEach(d=>d.addEventListener('pointermove',e=>{const r=d.getBoundingClientRect();d.style.setProperty('--mx',(e.clientX-r.left)+'px');d.style.setProperty('--my',(e.clientY-r.top)+'px');}));
 
 /* ================= objetos 3D flutuantes (parallax) ================= */
-const OB=[{s:'img/obj0.webp',sec:'#nichos',x:'84%',y:'4%',w:150,sp:-.35},{s:'img/obj1.webp',sec:'#projetos',x:'-3%',y:'2%',w:170,sp:-.5},{s:'img/obj2.webp',sec:'#sobre',x:'86%',y:'10%',w:160,sp:-.3},{s:'img/obj3.webp',sec:'#sobre',x:'2%',y:'62%',w:130,sp:-.6},{s:'img/obj4.webp',sec:'#criar',x:'88%',y:'2%',w:140,sp:-.45},{s:'img/obj0.webp',sec:'#exclusivo',x:'-2%',y:'70%',w:110,sp:-.3}];
+const OB=[{s:'img/obj0.webp',sec:'#nichos',x:'84%',y:'16%',w:150,sp:-.2},{s:'img/obj1.webp',sec:'#projetos',x:'-3%',y:'2%',w:170,sp:-.5},{s:'img/obj2.webp',sec:'#sobre',x:'86%',y:'10%',w:160,sp:-.3},{s:'img/obj3.webp',sec:'#sobre',x:'2%',y:'62%',w:130,sp:-.6},{s:'img/obj4.webp',sec:'#criar',x:'88%',y:'2%',w:140,sp:-.45},{s:'img/obj0.webp',sec:'#exclusivo',x:'-2%',y:'70%',w:110,sp:-.3}];
 const FL=[];
 OB.forEach(o=>{const s=$(o.sec);if(!s)return;const im=new Image();im.className='float';im.alt='';im.src=o.s;im.style.cssText=`left:${o.x};top:${o.y};width:${o.w}px;--w:${o.w}px`;im.onerror=()=>im.remove();s.appendChild(im);FL.push({el:im,sec:s,sp:o.sp,ph:Math.random()*6});});
 (function fl(){requestAnimationFrame(fl);const t=performance.now()/1000;
