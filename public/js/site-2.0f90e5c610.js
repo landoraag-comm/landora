@@ -424,6 +424,9 @@ function scrollFx(){
 
 /* ================= conta + chat (Landora ⇄ cliente) ================= */
 const ST={rep:{},myRep:null,unsub2:null,db:null,user:null,me:null,owner:false,acct:lsGet('ld_acct',null),local:lsGet('ld_chat',[]),thread:null,threads:{},sel:null,unsub:null,first:true};
+/* site publicado (landora-page): pedidos e chat vão para o app da Landora (ver integração abaixo) */
+const API='https://landora-app-dk-iota.vercel.app/api/site';
+const REMOTE=['landora-page.web.app','landora-page.firebaseapp.com'].includes(location.hostname);
 function setLogged(){document.body.classList.toggle('logged',!!ST.acct||ST.owner);document.body.classList.toggle('own',!!ST.owner);$('#acct').innerHTML=ST.owner?'<i class="dot"></i> Painel':'<i class="dot"></i> Meu chat';}
 setLogged();
 (async()=>{try{
@@ -464,17 +467,17 @@ function drawChat(){
   const ms=curMsgs(),me=ST.owner?'a':'c';
   let h='';
   if(ST.owner&&ST.sel&&ST.threads[ST.sel]){const t=ST.threads[ST.sel];h+=`<div class="msg sys">${esc(t.name)} · ${esc(t.niche)} · WhatsApp ${esc(t.wa)} · ${esc(t.email)}</div>`;}
-  if(!ST.owner&&!ST.db)h+=`<div class="msg sys">Modo de demonstração: as mensagens ficam salvas só neste navegador. Ao publicar o site de verdade, elas chegam ao nosso painel.</div>`;
+  if(!ST.owner&&!ST.db&&!REMOTE)h+=`<div class="msg sys">Modo de demonstração: as mensagens ficam salvas só neste navegador. Ao publicar o site de verdade, elas chegam ao nosso painel.</div>`;
   h+=ms.map(m=>`<div class="msg ${m.f==='s'?'sys':m.f===me?'me':'them'}">${esc(m.t)}${m.f!=='s'?`<small>${m.f==='a'?'Landora':'Você'} · ${fmtT(m.at)}${m.auto?' · resposta automática':''}</small>`:''}</div>`).join('');
   b.innerHTML=h;b.scrollTop=b.scrollHeight;
 }
 $('#chs').addEventListener('click',e=>{const x=e.target.closest('[data-id]');if(x){ST.sel=x.dataset.id;drawChat();}});
-function openChat(){$('#chat').classList.add('on');document.body.classList.add('chat');$('#cfab').classList.remove('nw');$('#cfab').style.visibility='hidden';drawChat();setTimeout(()=>$('#chi').focus(),400);}
+function openChat(){$('#chat').classList.add('on');if(REMOTE&&ST.acct&&!ST.db){syncChat();stopPoll();startPoll();}document.body.classList.add('chat');$('#cfab').classList.remove('nw');$('#cfab').style.visibility='hidden';drawChat();setTimeout(()=>$('#chi').focus(),400);}
 function closeChat(){$('#chat').classList.remove('on');document.body.classList.remove('chat');$('#cfab').style.visibility='';}
 $('#chx').onclick=closeChat;
 /* LGPD: o cliente pode sair e apagar o que ficou salvo neste aparelho (nome, e-mail, WhatsApp, conversa) */
 $('#chdel').onclick=()=>{if(!confirm('Sair e apagar deste aparelho os seus dados e a conversa salvos aqui?'))return;
-  ['ld_acct','ld_chat','ld_order'].forEach(k=>{try{LS&&LS.removeItem(k)}catch(e){}});
+  stopPoll();['ld_acct','ld_chat','ld_order','ld_tok'].forEach(k=>{try{LS&&LS.removeItem(k)}catch(e){}});
   ST.acct=null;ST.local=[];setLogged();closeChat();};$('#cfab').onclick=()=>ST.owner?openAdm():openChat();$('#acct').onclick=()=>ST.owner?openAdm():openChat();
 let busy=false;
 async function send(text,from){
@@ -487,12 +490,45 @@ async function send(text,from){
       busy=false;return true;
     }catch(e){busy=false;}
   }
+  if(REMOTE&&!ST.owner&&ST.acct){
+    try{await api({k:'msg',t:m.t});await syncChat();return true;}
+    catch(err){chatNote((err.message||'Não foi possível enviar.')+' Tente de novo ou chame no WhatsApp: (14) 99602-8063.');return false;}
+  }
   ST.local.push(m);lsSet('ld_chat',ST.local);drawChat();return true;
 }
 $('#chf').addEventListener('submit',async e=>{e.preventDefault();const i=$('#chi'),v=i.value.trim();if(!v)return;i.value='';
   const ok=await send(v,ST.owner?'a':'c');if(!ok){i.value=v;return}
-  if(!ST.db&&!ST.owner){setTimeout(()=>{ST.local.push({f:'a',t:'Recebemos sua mensagem! Um dos sócios da Landora responde por aqui em breve.',at:Date.now(),auto:1});lsSet('ld_chat',ST.local);drawChat();},1100);}
+  if(!ST.db&&!ST.owner&&!REMOTE){setTimeout(()=>{ST.local.push({f:'a',t:'Recebemos sua mensagem! Um dos sócios da Landora responde por aqui em breve.',at:Date.now(),auto:1});lsSet('ld_chat',ST.local);drawChat();},1100);}
 });
+/* ===== integração com o app da Landora (landora-app-dk) =====
+   No site publicado (landora-page), contatos, pedidos do Studio e o chat vão para a aba "Site" do app,
+   por uma função na Vercel que confere e limita tudo. A conversa é identificada por um código aleatório
+   que fica só neste navegador (ld_tok): sem ele ninguém lê nem escreve nesta conversa. */
+let formT0=0;$('#fm').addEventListener('focusin',()=>{formT0=formT0||Date.now();});
+function siteTok(){let t=lsGet('ld_tok',null);
+  if(typeof t!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(t)){const b=new Uint8Array(32);crypto.getRandomValues(b);t=btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');lsSet('ld_tok',t);}
+  return t;}
+async function api(body){const c=new AbortController(),tm=setTimeout(()=>c.abort(),15000);
+  try{const r=await fetch(API,{method:'POST',mode:'cors',credentials:'omit',referrerPolicy:'strict-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,tok:siteTok()}),signal:c.signal});
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(typeof d.error==='string'?d.error.slice(0,160):'Não foi possível enviar agora.');return d;}
+  catch(e){if(e.name==='AbortError'||e instanceof TypeError)throw new Error('Sem conexão com a Landora agora.');throw e;}
+  finally{clearTimeout(tm);}}
+async function remoteAccount(kind,a,extra){
+  await api({k:kind,p:{n:a.n,e:a.e,w:a.w,b:a.b,k:a.k},...extra});
+  ST.acct=a;lsSet('ld_acct',a);setLogged();await syncChat();startPoll();}
+function chatNote(t){ST.local=ST.local.concat([{f:'s',t,at:Date.now()}]);drawChat();}
+async function syncChat(){if(!REMOTE||!ST.acct||ST.db)return;
+  try{const d=await api({k:'sync'});if(!Array.isArray(d.msgs))return;
+    const nA=a=>a.filter(m=>m.f==='a').length,before=nA(ST.local);
+    ST.local=d.msgs.filter(okMsg).map(m=>({f:m.f,t:m.t.slice(0,2000),at:m.at,...(m.auto?{auto:1}:{})}));lsSet('ld_chat',ST.local);
+    if(nA(ST.local)>before&&!$('#chat').classList.contains('on'))$('#cfab').classList.add('nw');drawChat();}catch(e){}}
+/* busca respostas: a cada 8 s com o chat aberto, a cada 1 min fechado; para depois de 45 min sem uso ou com a aba escondida */
+let pollT=null,pollUntil=0;
+function startPoll(){if(!REMOTE||!ST.acct)return;pollUntil=Date.now()+45*60e3;if(!pollT)pollTick();}
+function stopPoll(){clearTimeout(pollT);pollT=null;pollUntil=0;}
+function pollTick(){pollT=setTimeout(async()=>{pollT=null;if(Date.now()>pollUntil)return;if(!document.hidden)await syncChat();pollTick();},$('#chat').classList.contains('on')?8000:60000);}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&REMOTE&&ST.acct&&!ST.db){syncChat();startPoll();}});
+if(REMOTE&&ST.acct)setTimeout(()=>{if(!ST.db){syncChat();startPoll();}},4000);
 async function createAccount(a,firstMsg,open=true,ord=null){
   ST.acct=a;lsSet('ld_acct',a);setLogged();if(ord)lsSet('ld_order',ord);
   const now=Date.now(),msgs=[{f:'s',t:'Conta criada · '+a.b+' ('+a.k+')',at:now},{f:'c',t:firstMsg,at:now+1},{f:'a',t:'Olá, '+a.n.split(' ')[0]+'! Aqui é a equipe da Landora. Já recebemos o seu pedido e vamos responder por este chat. Se preferir, também falamos pelo WhatsApp.',at:now+2,auto:1}];
@@ -516,31 +552,44 @@ fm.addEventListener('submit',e=>{e.preventDefault();let bad=null;
   chk('fd',v('fd').length>9,'Conte um pouco mais (mínimo 10 letras).');
   if(!$('#fa').checked&&!bad){bad=$('#fa');$('#fa').focus();}
   if(bad){bad.focus();return}
-  createAccount({n:v('fn'),w:v('fw'),e:v('fe'),b:v('fb'),k:v('fk')},'Quero um site exclusivo para '+v('fb')+'.\n'+v('fd'));
+  const acct={n:v('fn'),w:v('fw'),e:v('fe'),b:v('fb'),k:v('fk')};
+  if(REMOTE&&!ST.db){const b=$('#fsub'),old=b.innerHTML;b.disabled=true;b.textContent='Enviando…';$('#fer').textContent='';
+    remoteAccount('contato',acct,{d:v('fd'),dt:Date.now()-(formT0||Date.now()),hp:$('#fhp').value})
+      .then(()=>{fm.reset();openChat();})
+      .catch(err=>{$('#fer').textContent=(err.message||'Não foi possível enviar.')+' Se preferir, chame no WhatsApp: (14) 99602-8063.';})
+      .finally(()=>{b.disabled=false;b.innerHTML=old;});
+    return;}
+  createAccount(acct,'Quero um site exclusivo para '+v('fb')+'.\n'+v('fd'));
   fm.reset();
 });
 
 /* checkout do criador */
-const co=$('#co');let order=null,orderState=null;
+const co=$('#co');let order=null,orderState=null,coT0=0;
 function closeCO(){LN&&LN.start();co.classList.remove('on');document.body.classList.remove('lock');}
 co.addEventListener('click',e=>{if(e.target===co)closeCO();});
 addEventListener('message',e=>{if(!ourFrame(e))return;const d=e.data;if(!d||typeof d!=='object')return;if(d.landora==='checkout'&&d.site&&typeof d.site==='object'&&sto.contains(e.source&&[...sto.querySelectorAll('iframe')].find(f=>f.contentWindow===e.source))){order=d.site;orderState=d.state||null;openCO();}if(d.landora==='esc'){if(co.classList.contains('on'))closeCO();else if(sto.classList.contains('on'))closeStudio();else if(pv.classList.contains('on'))closePV();}});
 function openCO(){const o=order;
   $('#cob').innerHTML=`<h3 id="coh">Publicar ${esc(o.name)}</h3><p style="margin:6px 0 0">Último passo: escolha o plano e crie sua conta. O site vai ao ar depois da confirmação do pagamento.</p>
   <dl class="sum"><dt>Site</dt><dd>${esc(o.name)}</dd><dt>Endereço</dt><dd>${esc(o.url)}</dd><dt>Nicho</dt><dd>${esc(o.kind)}</dd><dt>Fotos</dt><dd>${+o.photos||0}</dd></dl>
-  <div class="plans" role="radiogroup" aria-label="Plano"><label class="pl"><input type="radio" name="pl" value="Mensal" checked><div><b>Mensal</b><span>Hospedagem, SSL e suporte no chat</span></div><div class="v">R$ 49,90<small style="font:500 12px Manrope;color:#7f8aa6">/mês</small></div></label>
-  <label class="pl"><input type="radio" name="pl" value="Anual"><div><b>Anual</b><span>2 meses grátis + domínio .com.br</span></div><div class="v">R$ 499<small style="font:500 12px Manrope;color:#7f8aa6">/ano</small></div></label></div>
-  <p class="smp">Valores de exemplo, a definir pela Landora.</p>
+  <div class="plans" role="radiogroup" aria-label="Plano"><label class="pl"><input type="radio" name="pl" value="Mensal" checked><div><b>Mensal</b><span>Hospedagem, SSL e suporte no chat</span></div><div class="v"><s>de R$ 600,00</s>R$ 269,00<small style="font:500 12px Manrope;color:#7f8aa6">/mês</small></div></label>
+  <label class="pl"><input type="radio" name="pl" value="Anual"><div><b>Anual</b><span>2 meses grátis + domínio .com.br</span></div><div class="v">R$ 2.690<small style="font:500 12px Manrope;color:#7f8aa6">/ano</small></div></label></div>
   <div class="fl2" style="margin-top:14px"><label for="con">Seu nome <em>*</em></label><input id="con" autocomplete="name" value="${esc(ST.acct?ST.acct.n:'')}"></div>
   <div class="row" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px"><div class="fl2"><label for="coe">E-mail <em>*</em></label><input id="coe" type="email" autocomplete="email" value="${esc(ST.acct?ST.acct.e:'')}"></div><div class="fl2"><label for="cow">WhatsApp <em>*</em></label><input id="cow" inputmode="tel" value="${esc(ST.acct?ST.acct.w:'')}"></div></div>
   <div class="pay" role="radiogroup" aria-label="Forma de pagamento"><label><input type="radio" name="pg" value="Pix" checked> Pix</label><label><input type="radio" name="pg" value="Cartão"> Cartão</label><label><input type="radio" name="pg" value="Boleto"> Boleto</label></div>
   <p class="er" id="coer" style="color:#ff8a8a;font-size:13px;margin:0"></p>
   <div class="brow"><button class="pill" type="button" id="cocx">Voltar</button><button class="pill fill" type="button" id="cook">Confirmar pedido →</button></div>
-  <p class="note">Demonstração: nenhuma cobrança é feita aqui. O link de pagamento chega pelo chat depois que a integração de pagamentos estiver ligada.</p>`;
-  LN&&LN.stop();co.classList.add('on');document.body.classList.add('lock');$('#cocx').onclick=closeCO;
+  <p class="note">Nenhuma cobrança é feita aqui: depois de confirmar, a equipe manda o link de pagamento pelo chat ou WhatsApp.</p>`;
+  coT0=Date.now();LN&&LN.stop();co.classList.add('on');document.body.classList.add('lock');$('#cocx').onclick=closeCO;
   $('#cook').onclick=()=>{const n=$('#con').value.trim(),em=$('#coe').value.trim(),w=$('#cow').value.trim();
     if(n.length<2||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)||w.replace(/\D/g,'').length<10){$('#coer').textContent='Preencha nome, e-mail válido e WhatsApp com DDD.';return}
     const pl=co.querySelector('[name=pl]:checked').value,pg=co.querySelector('[name=pg]:checked').value;
+    if(REMOTE&&!ST.db){const b=$('#cook');b.disabled=true;b.textContent='Enviando…';$('#coer').textContent='';
+      remoteAccount('studio',{n,e:em,w,b:o.name,k:o.kind},{o:{site:o.name,url:o.url,kind:o.kind,plan:pl,pay:pg},s:orderState,dt:Date.now()-coT0})
+        .then(()=>{lsSet('ld_order',{site:o.name,url:o.url,plan:pl,pay:pg,at:Date.now()});
+          $('#cob').innerHTML=`<div class="ok"><i>✓</i><h3>Pedido recebido!</h3><p>${esc(o.name)} · plano ${esc(pl)} · ${esc(pg)}. A nossa equipe já recebeu e responde pelo chat para enviar o pagamento e publicar o seu site.</p><button class="pill fill" type="button" id="cogo">Abrir o chat</button></div>`;
+          $('#cogo').onclick=()=>{closeCO();closeStudio();openChat();};})
+        .catch(err=>{b.disabled=false;b.textContent='Confirmar pedido →';$('#coer').textContent=(err.message||'Não foi possível enviar.')+' Se preferir, chame no WhatsApp: (14) 99602-8063.';});
+      return;}
     $('#cob').innerHTML=`<div class="ok"><i>✓</i><h3>Pedido recebido!</h3><p>${esc(o.name)} · plano ${esc(pl)} · ${esc(pg)}. Abrimos o chat com a equipe para enviar o pagamento e publicar o seu site.</p><button class="pill fill" type="button" id="cogo">Abrir o chat</button></div>`;
     $('#cogo').onclick=()=>{closeCO();closeStudio();openChat();};
     const ord={site:o.name,url:o.url,kind:o.kind,plan:pl,pay:pg,at:Date.now(),state:orderState,status:'novo'};
