@@ -50,9 +50,8 @@ button{font:inherit;cursor:pointer}
 #intro.gone{display:none}
 #intro.end{opacity:0;transition:opacity .45s}
 /* contorno neon branco, bem leve, em volta da logomarca vazada */
-#ineo{position:fixed;left:0;top:0;z-index:301;overflow:visible;pointer-events:none;opacity:0;transform-origin:0 0;transition:opacity .35s;}
-#ineo path{fill:none;stroke:#3d7bff;stroke-width:.18;stroke-opacity:.75;vector-effect:non-scaling-stroke;stroke-linejoin:round}
-#ineo.on{opacity:1}
+#ineo{position:fixed;left:0;top:0;z-index:301;pointer-events:none;display:none}
+canvas#ineo{display:block;width:100%;height:100%}
 #intro canvas,#intro img{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover}
 </style>
 <div id="intro" role="status" aria-live="polite"><span class="sr">Carregando o site da Landora</span></div>
@@ -600,14 +599,16 @@ function initGL(){
   if(!window.THREE)return;
   const T=THREE,cv=$('#gl'),small=innerWidth<760;
   let R;try{R=new T.WebGLRenderer({canvas:cv,antialias:true,alpha:false,powerPreference:'high-performance'});}catch(e){return}
-  const DPR=Math.min(devicePixelRatio,small?1.75:1.5);
+  const DPR=Math.min(devicePixelRatio,small?2:1.5);
   R.setPixelRatio(DPR);R.setSize(innerWidth,innerHeight,false);R.autoClear=false;R.outputEncoding=T.sRGBEncoding;
   /* trilha do mouse: carimbos macios que se apagam devagar */
   const TR=document.createElement('canvas');TR.width=TR.height=128;const tc=TR.getContext('2d');tc.fillStyle='#000';tc.fillRect(0,0,128,128);
   const ST=document.createElement('canvas');ST.width=ST.height=64;{const c=ST.getContext('2d'),g=c.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.4,'rgba(255,255,255,.55)');g.addColorStop(1,'rgba(255,255,255,0)');c.fillStyle=g;c.fillRect(0,0,64,64);}
   const trT=new T.CanvasTexture(TR);trT.minFilter=trT.magFilter=T.LinearFilter;
   const ld=new T.TextureLoader(),black=new T.DataTexture(new Uint8Array([0,0,0,255]),1,1,T.RGBAFormat);black._r=1.78;
-  const texOf={};BGS.forEach(b=>{if(texOf[b.src]!==undefined)return;const t=ld.load(b.src,x=>{t._r=x.image.width/x.image.height;},undefined,()=>{texOf[b.src]=null;});t.encoding=T.sRGBEncoding;t._r=16/9;texOf[b.src]=t;});
+  /* celular em pé: fundos próprios, recortados no centro e ampliados 2x (nítidos na tela retina) */
+  const MOB=innerWidth/innerHeight<.9,srcOf=p=>MOB?p.replace('img/','img/m/'):p;
+  const texOf={};BGS.forEach(b=>{if(texOf[b.src]!==undefined)return;const t=ld.load(srcOf(b.src),x=>{t._r=x.image.width/x.image.height;},undefined,()=>{texOf[b.src]=null;});t.encoding=T.sRGBEncoding;t._r=MOB?.78:16/9;texOf[b.src]=t;});
   const bgS=new T.Scene(),bgC=new T.OrthographicCamera(-1,1,1,-1,0,1);
   const U={uA:{value:black},uB:{value:black},uRA:{value:1.78},uRB:{value:1.78},uT:{value:0},uBA:{value:.5},uBB:{value:.5},uTr:{value:trT},uTime:{value:0},uR:{value:innerWidth/innerHeight},uM:{value:new T.Vector2()},uLoc:{value:0}};
   bgS.add(new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms:U,depthWrite:false,vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position,1.);}',
@@ -637,7 +638,7 @@ function initGL(){
       c*=1.-seam*.35;
       float vg=smoothstep(1.4,.15,length((uv-.5)*vec2(uR,1.)*.85));
       c*=.3+.7*vg;
-      c+=(h(uv*999.+fract(uTime))-.5)*.025;
+      c+=(h(uv*999.+fract(uTime))-.5)*.014;
       gl_FragColor=vec4(c,1.);}`})));
   /* partículas: fogem do mouse num redemoinho suave e acendem perto dele */
   const S=new T.Scene(),C=new T.PerspectiveCamera(30,innerWidth/innerHeight,.1,200);C.position.set(0,0,24);
@@ -752,7 +753,7 @@ async function playFrames(V,ok){
   /* guarda um quadro do começo (só o fundo e as partículas, sem a logo) para limpar o brilho em volta da janela no final */
   const bg=document.createElement('canvas');bg.style.opacity='0';bg.style.transition='opacity .35s';let bgDone=false;
   function draw(f){const g=fit();cx.fillStyle='#010106';cx.fillRect(0,0,g.w,g.h);cx.imageSmoothingQuality='high';cx.drawImage(f,0,g.oy,VW*g.k,VH*g.k);
-    if(!bgDone&&f.timestamp>=30000){bgDone=true;bg.width=g.w;bg.height=g.h;bg.getContext('2d').drawImage(cv,0,0);}}
+    if(!bgDone&&f.timestamp>=30000){bgDone=true;bg.width=g.w;bg.height=g.h;smoothBg(cx,bg,g.w,g.h,g.oy+VH*g.k/2,VH*g.k/2);}}
   const q=[];let failed=false;
   const dec=new VideoDecoder({output:f=>{if(introDone){f.close();return}q.push(f);},error:()=>{failed=true;}});
   dec.configure(cfg);
@@ -782,10 +783,49 @@ async function playFrames(V,ok){
   /* fim do vídeo: a logo (ícone + nome) vira um recorte limpo, sem borda, e o zoom revela o site */
   const kc=innerWidth/VW,oyc=(innerHeight-VH*kc)/2;
   if(bgDone)IN.appendChild(bg);
-  openWindow(V.x*kc,oyc+V.y*kc,1000*V.s*kc,[cv,bg]);
+  openWindow(V.x*kc,oyc+V.y*kc,1000*V.s*kc,[cv],bgDone?bg:null);
 }
 const LMASK2='url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%201000%20200%22%3E%3Cg%20transform%3D%22matrix%281.1186679%2C0%2C0%2C1.1186679%2C-55.222576%2C-434.83729%29%22%20fill%3D%22%23fff%22%20stroke%3D%22%23fff%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%222.4%22%3E%3Cg%20transform%3D%22matrix%280.25993729%2C0%2C0%2C0.25993729%2C0.74876444%2C348.1333%29%22%20stroke-width%3D%229.2%22%3E%3Cpath%20d%3D%22M%20404.33191%2C184.37944%20252.31276%2C336.3991%20v%20231.10941%200.13229%20231.24222%20L%20404.33191%2C646.86388%20V%20567.6408%20530.225%20415.62166%20v%20-0.0176%20z%22%2F%3E%3Cpath%20d%3D%22M%20522.25476%2C605.17553%20311.8098%2C815.62049%20v%200%20h%20487.50948%20v%200%20L%20622.93839%2C605.17553%20Z%22%2F%3E%3C%2Fg%3E%3Cpath%20d%3D%22m%20250.06071%2C443.97083%20c%20-0.4562%2C0%20-0.82321%2C0.36702%20-0.82321%2C0.82321%20v%2047.18317%2012.64005%205.2e-4%20c%202.8e-4%2C0.45595%200.36719%2C0.8232%200.82321%2C0.8232%20h%2013.83171%2043.87484%20c%200.45619%2C0%200.82372%2C-0.36701%200.82372%2C-0.8232%20v%20-12.64057%20c%200%2C-0.4562%20-0.36753%2C-0.82373%20-0.82372%2C-0.82373%20h%20-43.05164%20v%20-46.35944%20c%200%2C-0.45619%20-0.36701%2C-0.82321%20-0.8232%2C-0.82321%20z%22%2F%3E%3Cpath%20d%3D%22m%20370.06596%2C443.97042%20c%20-0.3778%2C-8e-5%20-0.72301%2C0.21397%20-0.8909%2C0.55242%20l%20-33.10876%2C59.27132%20c%20-0.13663%2C0.23665%20-0.24387%2C0.41248%20-0.24391%2C0.65216%201e-5%2C0.54911%200.44514%2C0.99425%200.99425%2C0.99425%20h%200.002%2015.04579%20c%200.40207%2C-1.4e-4%200.76448%2C-0.24242%200.91829%2C-0.61391%20l%2023.67865%2C-41.78505%2023.94324%2C41.89357%20c%203.3e-4%2C10e-4%206.7e-4%2C0.002%200.001%2C0.003%20l%205.2e-4%2C5.2e-4%20c%200.17682%2C0.31053%200.50668%2C0.50229%200.86402%2C0.50229%20h%200.002%2015.17091%20c%200.54911%2C0%200.99424%2C-0.44514%200.99425%2C-0.99425%20-7e-5%2C-0.25759%20-0.11765%2C-0.35894%20-0.27905%2C-0.6904%20l%20-33.41734%2C-59.25478%20-0.001%2C-0.003%20c%20-0.002%2C-0.002%20-0.003%2C-0.005%20-0.005%2C-0.007%20l%20-0.0315%2C-0.0548%20-0.002%2C5.2e-4%20c%20-0.18131%2C-0.28959%20-0.4986%2C-0.4658%20-0.84026%2C-0.46664%20z%22%2F%3E%3Cpath%20d%3D%22m%20446.40893%2C443.97083%20c%20-0.4562%2C0%20-0.82372%2C0.36753%20-0.82372%2C0.82373%20v%2059.82322%20c%200%2C0.45619%200.36752%2C0.8232%200.82372%2C0.8232%20h%2013.83119%20c%200.4562%2C0%200.82321%2C-0.36701%200.82321%2C-0.8232%20v%20-39.97172%20l%2041.94049%2C40.47091%20c%200.0247%2C0.0174%200.10818%2C0.12287%200.17467%2C0.17053%200.13502%2C0.0968%200.30055%2C0.15348%200.48007%2C0.15348%20h%2012.38126%20c%200.45619%2C0%200.82372%2C-0.36701%200.82372%2C-0.8232%20v%20-59.82322%20c%200%2C-0.4562%20-0.36753%2C-0.82373%20-0.82372%2C-0.82373%20h%20-13.8312%20c%20-0.45619%2C0%20-0.8232%2C0.36753%20-0.8232%2C0.82373%20v%2039.03482%20L%20460.5414%2C444.24627%20c%20-0.1506%2C-0.1692%20-0.37008%2C-0.27544%20-0.61547%2C-0.27544%20z%22%2F%3E%3Cpath%20d%3D%22m%20548.98561%2C443.83854%20v%2061.60244%20h%2040.25336%200.0331%20a%2030.801206%2C30.801206%200%200%200%2030.80122%2C-30.80122%2030.801206%2C30.801206%200%200%200%20-30.80122%2C-30.80122%20z%20m%2015.47813%2C12.96458%20h%2022.58053%20a%2017.264061%2C17.264061%200%200%201%2017.26406%2C17.26407%2017.264061%2C17.264061%200%200%201%20-17.26406%2C17.26406%20h%20-0.0186%20-22.56193%20z%22%2F%3E%3Cpath%20d%3D%22m%20686.84955%2C441.98646%20a%2040.832085%2C32.719448%200%200%200%20-40.83213%2C32.71945%2040.832085%2C32.719448%200%200%200%2040.83213%2C32.71945%2040.832085%2C32.719448%200%200%200%2040.83161%2C-32.71945%2040.832085%2C32.719448%200%200%200%20-40.83161%2C-32.71945%20z%20m%200%2C12.82609%20a%2024.742479%2C19.254623%200%200%201%2024.74216%2C19.25464%2024.742479%2C19.254623%200%200%201%20-24.74216%2C19.25464%2024.742479%2C19.254623%200%200%201%20-24.74268%2C-19.25464%2024.742479%2C19.254623%200%200%201%2024.74268%2C-19.25464%20z%22%2F%3E%3Cpath%20d%3D%22m%20757.45247%2C443.97083%20v%2061.47015%20h%2015.47813%20v%20-20.50727%20h%2019.20296%20l%2017.06976%2C19.93677%20a%201.4136388%2C1.4136388%200%200%201%205.2e-4%2C5.1e-4%201.4136388%2C1.4136388%200%200%200%200.12609%2C0.14728%20l%2010e-4%2C0.001%20a%201.4136388%2C1.4136388%200%200%200%201.00717%2C0.42168%20h%2017.65991%200.003%20a%201.4136388%2C1.4136388%200%200%200%201.41335%2C-1.41386%201.4136388%2C1.4136388%200%200%200%20-0.36742%2C-0.95085%20L%20810.8465%2C483.69293%20A%2020.481495%2C19.990387%200%200%200%20828.04493%2C463.96131%2020.481495%2C19.990387%200%200%200%20807.5635%2C443.9708%20h%20-0.0145%20-34.61856%20z%20m%2047.0793%2C12.83126%20v%2010e-4%20a%207.7390599%2C7.7390599%200%200%201%207.73906%2C7.73907%207.7390599%2C7.7390599%200%200%201%20-7.73906%2C7.73906%207.7390599%2C7.7390599%200%200%201%20-0.12144%2C-0.001%20H%20772.9306%20v%20-15.47503%20z%22%2F%3E%3Cpath%20d%3D%22m%20886.2944%2C443.97084%20c%20-0.3778%2C-8e-5%20-0.72301%2C0.21397%20-0.8909%2C0.55242%20l%20-33.10876%2C59.27132%20c%20-0.13663%2C0.23665%20-0.24387%2C0.41248%20-0.24391%2C0.65216%2010e-6%2C0.54911%200.44514%2C0.99425%200.99425%2C0.99425%20h%200.002%2015.04579%20c%200.40207%2C-1.4e-4%200.76448%2C-0.24242%200.91829%2C-0.61391%20l%2023.67865%2C-41.78505%2023.94324%2C41.89357%20c%203.3e-4%2C10e-4%206.7e-4%2C0.002%2010e-4%2C0.003%20l%205.2e-4%2C5.2e-4%20c%200.17682%2C0.31053%200.50668%2C0.50229%200.86402%2C0.50229%20h%200.002%2015.17091%20c%200.54911%2C0%200.99424%2C-0.44514%200.99425%2C-0.99425%20-7e-5%2C-0.25759%20-0.11765%2C-0.35894%20-0.27905%2C-0.6904%20l%20-33.41734%2C-59.25478%20-0.001%2C-0.003%20c%20-0.002%2C-0.002%20-0.003%2C-0.005%20-0.005%2C-0.007%20l%20-0.0315%2C-0.0548%20-0.002%2C5.2e-4%20c%20-0.18131%2C-0.28959%20-0.4986%2C-0.4658%20-0.84026%2C-0.46664%20z%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E")';
-function openWindow(x0,y0,w0,layers){
+/* line azul fininha no contorno do recorte: desenhada num canvas na resolução real da tela
+   (nítida em qualquer aparelho e em qualquer ponto do zoom), em cima da borda exata do vazado */
+function neoLine(){
+  const s=$('#ineo');if(!s||s.tagName.toLowerCase()!=='svg')return null;
+  const P=[...s.querySelectorAll('path')].map(p=>({p:new Path2D(p.getAttribute('d')),ic:p.parentNode.parentNode.tagName.toLowerCase()==='g'}));
+  const c=document.createElement('canvas');c.id='ineo';c.setAttribute('aria-hidden','true');s.replaceWith(c);
+  const x=c.getContext('2d'),A=1.1186679,B=.25993729,t0=performance.now();
+  return (ox,oy,S,al)=>{
+    const d=Math.min(devicePixelRatio||1,3),W=Math.round(innerWidth*d),H=Math.round(innerHeight*d);
+    if(c.width!==W||c.height!==H){c.width=W;c.height=H;}
+    x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.clearRect(0,0,W,H);
+    al*=Math.min(1,(performance.now()-t0)/350);if(al<=.01)return;
+    const lw=d<1.5?1:d*.45,k=d*S*A,u=lw/k;     /* espessura em pixels reais da tela */
+    x.lineJoin='round';
+    const pass=(wo,wi,fill)=>{for(const q of P){x.setTransform(k,0,0,k,d*(ox-55.222576*S),d*(oy-434.83729*S));
+      let o=wo,i=wi;if(q.ic){x.transform(B,0,0,B,.74876444,348.1333);o/=B;i/=B;}
+      if(fill)x.fill(q.p);else{x.lineWidth=o;x.stroke(q.p);}}};
+    x.strokeStyle=`rgba(61,123,255,${(d<1.5?.32:.42)*al})`;pass(2.4+u,0,false);
+    x.globalCompositeOperation='destination-out';x.strokeStyle='#000';x.fillStyle='#000';
+    if(2.4-u>0)pass(2.4-u,0,false);pass(0,0,true);
+  };
+}
+/* o fundo escuro do vídeo refeito em degradê liso (com pontilhado invisível), na resolução da tela:
+   no zoom ele não é ampliado, então não aparecem blocos nem faixas */
+function smoothBg(src,dst,W,H,cy,ry){
+  const st=6,sw=Math.ceil(W/st),sh=Math.ceil(H/st),sm=document.createElement('canvas');sm.width=sw;sm.height=sh;
+  const sx=sm.getContext('2d');sx.drawImage(src.canvas,0,0,sw,sh);
+  const a=sx.getImageData(0,0,sw,sh).data,N=96,sum=new Float64Array(N*3),cnt=new Float64Array(N),rx=W/2,cx=W/2,R=2;
+  for(let yy=0;yy<sh;yy++)for(let xx=0;xx<sw;xx++){const x=xx*st,y=yy*st,dx=(x-cx)/rx,dy=(y-cy)/ry,b=Math.min(N-1,Math.floor(Math.sqrt(dx*dx+dy*dy)/R*N)),i=(yy*sw+xx)*4;
+    sum[b*3]+=a[i];sum[b*3+1]+=a[i+1];sum[b*3+2]+=a[i+2];cnt[b]++;}
+  const P=new Float32Array(N*3);let last=[1,1,1];
+  for(let b=0;b<N;b++){if(cnt[b]){last=[sum[b*3]/cnt[b],sum[b*3+1]/cnt[b],sum[b*3+2]/cnt[b]];}P[b*3]=last[0];P[b*3+1]=last[1];P[b*3+2]=last[2];}
+  /* suaviza o perfil para não sobrar degrau */
+  for(let p=0;p<3;p++){const c=P.slice();for(let b=1;b<N-1;b++)for(let j=0;j<3;j++)P[b*3+j]=(c[(b-1)*3+j]+2*c[b*3+j]+c[(b+1)*3+j])/4;}
+  const dc=dst.getContext('2d'),im=dc.createImageData(W,H),o=im.data;let y=0;
+  (function rows(){const e=Math.min(H,y+160);for(;y<e;y++){const dy=(y-cy)/ry,dy2=dy*dy;for(let x=0,i=y*W*4;x<W;x++,i+=4){const dx=(x-cx)/rx,f=Math.min(N-1.001,Math.sqrt(dx*dx+dy2)/R*N-.5),b=Math.max(0,f|0),t=Math.max(0,f-b),n=Math.random()-Math.random();
+      for(let j=0;j<3;j++)o[i+j]=P[b*3+j]+(P[(b+1)*3+j]-P[b*3+j])*t+n*.9;o[i+3]=255;}}
+    if(y<H)setTimeout(rows,0);else dc.putImageData(im,0,0);})();
+}
+function openWindow(x0,y0,w0,layers,bgl){
   layers=layers||[];layers.forEach(l=>{l.style.transformOrigin='0 0';l.style.willChange='transform';});
   GL.hold=false;
   /* o zoom mergulha no centro da logomarca inteira (haste do N, no meio do nome) */
@@ -797,12 +837,12 @@ function openWindow(x0,y0,w0,layers){
     ms.webkitMaskSize=ms.maskSize=`${w}px ${h}px,100% 100%`;ms.webkitMaskPosition=ms.maskPosition=`${tx-w*fx}px ${ty-h*fy}px,0 0`;
     /* o quadro do vídeo acompanha o zoom (como uma câmera entrando no L): a logo do vídeo fica sempre dentro da janela */
     for(const l of layers){l.style.transform=`translate(${tx-z*ax}px,${ty-z*ay}px) scale(${z})`;if(z>60)l.style.visibility='hidden';}
-    if(NEO){if(z<14){NEO.style.transform=`translate(${tx-w*fx}px,${ty-h*fy}px) scale(${z})`;NEO.style.opacity=z<2.5?'':String(Math.max(0,1-(z-2.5)/5));}else NEO.style.display='none';}};
-  const NEO=$('#ineo');if(NEO){NEO.style.width=w0+'px';NEO.style.height=h0+'px';NEO.style.transition='opacity .35s';}
-  set(0);if(NEO)requestAnimationFrame(()=>NEO.classList.add('on'));requestAnimationFrame(()=>{if(layers[1])layers[1].style.opacity='1';});
+    if(NEO)NEO(tx-w*fx,ty-h*fy,w/1000,z<2.5?1:Math.max(0,1-(z-2.5)/5));};
+  const NEO=neoLine();
+  set(0);requestAnimationFrame(()=>{if(bgl)bgl.style.opacity='1';});
   setTimeout(()=>{if(!heroed){heroed=true;heroIn();}},150);
   const t0=performance.now()+180,D=1350;   /* intro inteira: ~4,2 s de vídeo + 1,5 s de zoom */
-  (function f(now){if(introDone)return;const k=Math.max(0,Math.min(1,(now-t0)/D));set(k);if(k<1)requestAnimationFrame(f);else finishIntro();})(performance.now());
+  (function f(now){if(introDone)return;const k=window.__ZK!=null?window.__ZK:Math.max(0,Math.min(1,(now-t0)/D));set(k);if(k<1)requestAnimationFrame(f);else finishIntro();})(performance.now());
 }
 /* plano B (navegador sem WebCodecs): a mesma animação como imagem animada */
 function imageIntro(mob,ok){
