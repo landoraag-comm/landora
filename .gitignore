@@ -2,3 +2,13 @@
 node_modules/
 firebase-debug.log*
 .DS_Store
+# segredos: nunca versionar
+.env
+.env.*
+*.pem
+*.key
+*.p12
+serviceAccount*.json
+*-firebase-adminsdk-*.json
+.runtimeconfig.json
+*.log
